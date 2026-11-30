@@ -1,13 +1,12 @@
 package com.bitlab.internship.controller;
 
-import com.bitlab.internship.dto.auth.LoginRequestDto;
-import com.bitlab.internship.dto.auth.RefreshTokenRequestDto;
-import com.bitlab.internship.dto.auth.TokenResponseDto;
+import com.bitlab.internship.dto.auth.*;
 import com.bitlab.internship.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -46,5 +45,12 @@ public class AuthUserController {
     public ResponseEntity<TokenResponseDto> refreshToken (@Valid @RequestBody RefreshTokenRequestDto requestDto){
         TokenResponseDto tokenResponseDto= authService.refreshToken(requestDto);
         return ResponseEntity.ok(tokenResponseDto);
+    }
+    @PostMapping("/register")
+    @Operation(summary = "Register a new user (Admin only)",
+            description = "Creates a new user in Keycloak and assigns the specified role. Accessible only by ROLE_ADMIN.")
+    public ResponseEntity<UserResponseDto> registerUser(@Valid @RequestBody RegisterUserRequestDto requestDto) {
+        UserResponseDto createdUser = authService.registerUser(requestDto);
+        return ResponseEntity.status(HttpStatus.CREATED).body(createdUser);
     }
 }

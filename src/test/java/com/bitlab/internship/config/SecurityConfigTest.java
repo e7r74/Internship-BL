@@ -1,9 +1,7 @@
 package com.bitlab.internship.config;
 
 import com.bitlab.internship.controller.AuthUserController;
-import com.bitlab.internship.dto.auth.LoginRequestDto;
-import com.bitlab.internship.dto.auth.RefreshTokenRequestDto;
-import com.bitlab.internship.dto.auth.TokenResponseDto;
+import com.bitlab.internship.dto.auth.*;
 import com.bitlab.internship.service.AuthService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -15,6 +13,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -97,5 +96,37 @@ class SecurityConfigTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void registerEndpoint_WithRoleUser_Returns403Forbidden() throws Exception {
+        RegisterUserRequestDto request = new RegisterUserRequestDto(
+                "new_intern", "intern@bitlab.kz", "Ali", "Khan", "pass1234", "ROLE_USER"
+        );
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void registerEndpoint_WithRoleAdmin_Returns201Created() throws Exception {
+        RegisterUserRequestDto request = new RegisterUserRequestDto(
+                "new_intern", "intern@bitlab.kz", "Ali", "Khan", "pass1234", "ROLE_USER"
+        );
+
+        when(authService.registerUser(any())).thenReturn(UserResponseDto.builder()
+                .id("user-uuid-123")
+                .username("new_intern")
+                .role("ROLE_USER")
+                .build());
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated());
     }
 }

@@ -1,8 +1,6 @@
 package com.bitlab.internship.controller;
 
-import com.bitlab.internship.dto.auth.LoginRequestDto;
-import com.bitlab.internship.dto.auth.RefreshTokenRequestDto;
-import com.bitlab.internship.dto.auth.TokenResponseDto;
+import com.bitlab.internship.dto.auth.*;
 import com.bitlab.internship.exception.GlobalExceptionHandler;
 import com.bitlab.internship.service.AuthService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,7 +20,6 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @ExtendWith(MockitoExtension.class)
 class AuthUserControllerTest {
 
@@ -143,5 +140,54 @@ class AuthUserControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message").value("Invalid or expired refresh token"))
                 .andExpect(jsonPath("$.status").value(401));
+    }
+
+    @Test
+    void registerUser_ValidRequest_Returns201Created() throws Exception {
+        RegisterUserRequestDto request = new RegisterUserRequestDto(
+                "new_intern",
+                "intern@bitlab.kz",
+                "Ali",
+                "Khan",
+                "pass1234",
+                "ROLE_USER"
+        );
+
+        UserResponseDto response = UserResponseDto.builder()
+                .id("user-uuid-123")
+                .username("new_intern")
+                .email("intern@bitlab.kz")
+                .firstName("Ali")
+                .lastName("Khan")
+                .role("ROLE_USER")
+                .build();
+
+        when(authService.registerUser(any(RegisterUserRequestDto.class))).thenReturn(response);
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value("user-uuid-123"))
+                .andExpect(jsonPath("$.username").value("new_intern"))
+                .andExpect(jsonPath("$.role").value("ROLE_USER"));
+    }
+
+    @Test
+    void registerUser_InvalidEmailOrBlankFields_Returns400BadRequest() throws Exception {
+        RegisterUserRequestDto invalidRequest = new RegisterUserRequestDto(
+                "",
+                "not-an-email",
+                "Ali",
+                "Khan",
+                "12",
+                ""
+        );
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(invalidRequest)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
     }
 }

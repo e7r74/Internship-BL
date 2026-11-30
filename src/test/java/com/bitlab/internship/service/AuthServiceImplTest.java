@@ -1,8 +1,6 @@
 package com.bitlab.internship.service;
 
-import com.bitlab.internship.dto.auth.LoginRequestDto;
-import com.bitlab.internship.dto.auth.RefreshTokenRequestDto;
-import com.bitlab.internship.dto.auth.TokenResponseDto;
+import com.bitlab.internship.dto.auth.*;
 import com.bitlab.internship.mappers.AuthMapper;
 import com.bitlab.internship.service.impl.AuthServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,6 +37,8 @@ class AuthServiceImplTest {
         ReflectionTestUtils.setField(authService, "tokenUri", tokenUri);
         ReflectionTestUtils.setField(authService, "clientId", "internship-client");
         ReflectionTestUtils.setField(authService, "clientSecret", "test-secret");
+        ReflectionTestUtils.setField(authService, "adminUsersUri", "http://localhost:8081/admin/realms/internship-realm/users");
+        ReflectionTestUtils.setField(authService, "adminRolesUri", "http://localhost:8081/admin/realms/internship-realm/roles");
     }
 
     @Test
@@ -132,6 +132,54 @@ class AuthServiceImplTest {
         );
 
         assertEquals("Invalid or expired refresh token", exception.getMessage());
+        mockServer.verify();
+    }
+
+    @Test
+    void registerUser_Success_ReturnsCreatedUserResponse() {
+        RegisterUserRequestDto request = new RegisterUserRequestDto(
+                "new_intern",
+                "intern@bitlab.kz",
+                "Ali",
+                "Khan",
+                "pass1234",
+                "ROLE_USER"
+        );
+
+        String adminUsersUri = "http://localhost:8081/admin/realms/internship-realm/users";
+        String adminRolesUri = "http://localhost:8081/admin/realms/internship-realm/roles";
+        String createdUserId = "11111111-2222-3333-4444-555555555555";
+
+        // 1. Ожидаем запрос сервисного токена (client_credentials)
+        mockServer.expect(requestTo(tokenUri))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"access_token\": \"service-admin-token\"}", MediaType.APPLICATION_JSON));
+
+        // 2. Ожидаем создание пользователя и возвращаем заголовок Location с ID
+        mockServer.expect(requestTo(adminUsersUri))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer service-admin-token"))
+                .andRespond(withCreatedEntity(java.net.URI.create(adminUsersUri + "/" + createdUserId)));
+
+        // 3. Ожидаем получение объекта роли ROLE_USER
+        mockServer.expect(requestTo(adminRolesUri + "/ROLE_USER"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer service-admin-token"))
+                .andRespond(withSuccess("{\"id\": \"role-id-1\", \"name\": \"ROLE_USER\"}", MediaType.APPLICATION_JSON));
+
+        // 4. Ожидаем назначение роли пользователю
+        mockServer.expect(requestTo(adminUsersUri + "/" + createdUserId + "/role-mappings/realm"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer service-admin-token"))
+                .andRespond(withNoContent());
+
+        UserResponseDto result = authService.registerUser(request);
+
+        assertNotNull(result);
+        assertEquals(createdUserId, result.getId());
+        assertEquals("new_intern", result.getUsername());
+        assertEquals("intern@bitlab.kz", result.getEmail());
+        assertEquals("ROLE_USER", result.getRole());
         mockServer.verify();
     }
 }

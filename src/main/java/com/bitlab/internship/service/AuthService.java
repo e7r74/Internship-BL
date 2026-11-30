@@ -1,10 +1,9 @@
 package com.bitlab.internship.service;
 
-import com.bitlab.internship.dto.auth.LoginRequestDto;
-import com.bitlab.internship.dto.auth.RefreshTokenRequestDto;
-import com.bitlab.internship.dto.auth.TokenResponseDto;
+import com.bitlab.internship.dto.auth.*;
 
 public interface AuthService {
     TokenResponseDto login(LoginRequestDto requestDto);
     TokenResponseDto refreshToken(RefreshTokenRequestDto requestDto);
+    UserResponseDto registerUser(RegisterUserRequestDto request);
 }
