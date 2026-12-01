@@ -53,4 +53,15 @@ public class AuthUserController {
         UserResponseDto createdUser = authService.registerUser(requestDto);
         return ResponseEntity.status(HttpStatus.CREATED).body(createdUser);
     }
+    @PutMapping("update")
+    @Operation(summary = "Update user profile and password",
+            description = "Allows authenticated users to update their profile and password. Only admins can change roles.")
+    public ResponseEntity<UserResponseDto> updateUser(@AuthenticationPrincipal User currentUser,
+                                                      @Valid @RequestBody UpdateUserRequestDto requestDto){
+        boolean isAdmin = currentUser.getAuthorities().stream()
+                .anyMatch(auth -> auth.getAuthority().equals("ROLE_ADMIN"));
+        UserResponseDto updatedUser = authService.updateUser(currentUser.getUsername(), isAdmin, requestDto);
+        return ResponseEntity.ok(updatedUser);
+    }
+
 }

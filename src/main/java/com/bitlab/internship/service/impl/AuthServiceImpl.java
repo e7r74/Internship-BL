@@ -10,6 +10,7 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
@@ -18,8 +19,11 @@ import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.net.URI;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import static aQute.bnd.annotation.headers.Category.users;
 
 @Slf4j
 @Service
@@ -104,7 +108,6 @@ public class AuthServiceImpl implements AuthService {
 
         String adminToken = getServiceAccountToken();
 
-        // 1. Создаём пользователя в Keycloak
         Map<String, Object> userPayload = Map.of(
                 "username", request.getUsername(),
                 "email", request.getEmail(),
@@ -134,14 +137,12 @@ public class AuthServiceImpl implements AuthService {
         String path = location.getPath();
         String userId = path.substring(path.lastIndexOf('/') + 1);
 
-        // 2. Получаем представление роли из Keycloak
         Map<String, Object> roleRepresentation = restClient.get()
                 .uri(adminRolesUri + "/" + request.getRole())
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                 .retrieve()
                 .body(new ParameterizedTypeReference<>() {});
 
-        // 3. Назначаем роль созданному пользователю
         restClient.post()
                 .uri(adminUsersUri + "/" + userId + "/role-mappings/realm")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
@@ -161,6 +162,104 @@ public class AuthServiceImpl implements AuthService {
                 .role(request.getRole())
                 .build();
     }
+    @Override
+    public UserResponseDto updateUser(String currentUsername, boolean isAdmin, UpdateUserRequestDto request) {
+        if (request.getRole() != null && !request.getRole().isBlank() && !isAdmin) {
+            log.warn("Non-admin user '{}' attempted to change role to '{}'", currentUsername, request.getRole());
+            throw new AccessDeniedException("Only admins can assign or change roles");
+        }
+
+        String targetUsername = (isAdmin && request.getUsername() != null && !request.getUsername().isBlank())
+                ? request.getUsername()
+                : currentUsername;
+
+        if (!isAdmin && request.getUsername() != null && !request.getUsername().isBlank()
+                && !request.getUsername().equals(currentUsername)) {
+            throw new AccessDeniedException("You can only update your own profile");
+        }
+
+        log.info("Updating user profile for '{}'", targetUsername);
+        String adminToken = getServiceAccountToken();
+
+        var users = restClient.get()
+                .uri(adminUsersUri + "?username=" + targetUsername + "&exact=true")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .retrieve()
+                .body(new ParameterizedTypeReference<java.util.List<java.util.Map<String, Object>>>() {});
+
+        if (users == null || users.isEmpty()) {
+            throw new IllegalArgumentException("User not found in Keycloak: " + targetUsername);
+        }
+
+        var existingUser = users.get(0);
+        String userId = existingUser.get("id").toString();
+
+        String updatedEmail = request.getEmail() != null ? request.getEmail() : (String) existingUser.get("email");
+        String updatedFirstName = request.getFirstName() != null ? request.getFirstName() : (String) existingUser.get("firstName");
+        String updatedLastName = request.getLastName() != null ? request.getLastName() : (String) existingUser.get("lastName");
+
+        var updatePayload = new HashMap<String, Object>();
+        updatePayload.put("username", targetUsername);
+        updatePayload.put("email", updatedEmail);
+        updatePayload.put("firstName", updatedFirstName);
+        updatePayload.put("lastName", updatedLastName);
+        updatePayload.put("enabled", true);
+
+        restClient.put()
+                .uri(adminUsersUri + "/" + userId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(updatePayload)
+                .retrieve()
+                .toBodilessEntity();
+
+        if (request.getNewPassword() != null && !request.getNewPassword().isBlank()) {
+            log.info("Resetting password for user '{}'", targetUsername);
+            var passwordPayload = Map.of(
+                    "type", "password",
+                    "value", request.getNewPassword(),
+                    "temporary", false
+            );
+
+            restClient.put()
+                    .uri(adminUsersUri + "/" + userId + "/reset-password")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(passwordPayload)
+                    .retrieve()
+                    .toBodilessEntity();
+        }
+
+        String assignedRole = null;
+        if (isAdmin && request.getRole() != null && !request.getRole().isBlank()) {
+            log.info("Assigning role '{}' to user '{}'", request.getRole(), targetUsername);
+            var roleRepresentation = restClient.get()
+                    .uri(adminRolesUri + "/" + request.getRole())
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<java.util.Map<String, Object>>() {});
+
+            restClient.post()
+                    .uri(adminUsersUri + "/" + userId + "/role-mappings/realm")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(List.of(roleRepresentation))
+                    .retrieve()
+                    .toBodilessEntity();
+
+            assignedRole = request.getRole();
+        }
+
+        return UserResponseDto.builder()
+                .id(userId)
+                .username(targetUsername)
+                .email(updatedEmail)
+                .firstName(updatedFirstName)
+                .lastName(updatedLastName)
+                .role(assignedRole)
+                .build();
+    }
+
 
     private String getServiceAccountToken() {
         MultiValueMap<String, String> formData = new LinkedMultiValueMap<>();

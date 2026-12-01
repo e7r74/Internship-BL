@@ -129,4 +129,30 @@ class SecurityConfigTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated());
     }
+    @Test
+    void updateEndpoint_WithoutToken_Returns401Unauthorized() throws Exception {
+        UpdateUserRequestDto request = new UpdateUserRequestDto();
+        request.setFirstName("Test");
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/auth/update")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @WithMockUser(username = "intern_user", roles = "USER")
+    void updateEndpoint_WithAuthenticatedUser_Returns200Ok() throws Exception {
+        UpdateUserRequestDto request = new UpdateUserRequestDto();
+        request.setFirstName("Updated");
+
+        when(authService.updateUser(any(), any(Boolean.class), any()))
+                .thenReturn(UserResponseDto.builder().username("intern_user").firstName("Updated").build());
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/auth/update")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstName").value("Updated"));
+    }
 }

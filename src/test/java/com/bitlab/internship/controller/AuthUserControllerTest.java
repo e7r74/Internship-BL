@@ -36,7 +36,13 @@ class AuthUserControllerTest {
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(authUserController)
                 .setControllerAdvice(new GlobalExceptionHandler())
+                .setCustomArgumentResolvers(new org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver())
                 .build();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void tearDown() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -189,5 +195,57 @@ class AuthUserControllerTest {
                         .content(objectMapper.writeValueAsString(invalidRequest)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
+    }
+    @Test
+    void updateUser_AuthenticatedUser_Returns200AndUpdatedProfile() throws Exception {
+        UpdateUserRequestDto request = new UpdateUserRequestDto();
+        request.setFirstName("yerkhan");
+        request.setNewPassword("newPass123");
+
+        UserResponseDto response = UserResponseDto.builder()
+                .id("user-uuid-123")
+                .username("regular_user")
+                .firstName("Yerkhan")
+                .build();
+
+        when(authService.updateUser(org.mockito.ArgumentMatchers.eq("regular_user"), org.mockito.ArgumentMatchers.eq(false), any(UpdateUserRequestDto.class)))
+                .thenReturn(response);
+
+        var principal = new org.springframework.security.core.userdetails.User(
+                "regular_user", "", java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))
+        );
+        var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                principal, null, principal.getAuthorities()
+        );
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/auth/update")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username").value("regular_user"))
+                .andExpect(jsonPath("$.firstName").value("Yerkhan"));
+    }
+
+    @Test
+    void updateUser_NonAdminChangingRole_Returns403Forbidden() throws Exception {
+        UpdateUserRequestDto request = new UpdateUserRequestDto();
+        request.setRole("ROLE_ADMIN");
+
+        when(authService.updateUser(org.mockito.ArgumentMatchers.eq("regular_user"), org.mockito.ArgumentMatchers.eq(false), any(UpdateUserRequestDto.class)))
+                .thenThrow(new org.springframework.security.access.AccessDeniedException("Only admins can assign or change roles"));
+
+        var principal = new org.springframework.security.core.userdetails.User(
+                "regular_user", "", java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_USER"))
+        );
+        var auth = new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                principal, null, principal.getAuthorities()
+        );
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(auth);
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/auth/update")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden());
     }
 }

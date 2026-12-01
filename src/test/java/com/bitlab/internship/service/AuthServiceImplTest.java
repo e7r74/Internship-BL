@@ -182,4 +182,58 @@ class AuthServiceImplTest {
         assertEquals("ROLE_USER", result.getRole());
         mockServer.verify();
     }
+    @Test
+    void updateUser_NonAdminTriesToChangeRole_ThrowsAccessDeniedException() {
+        UpdateUserRequestDto request = new UpdateUserRequestDto();
+        request.setRole("ROLE_ADMIN");
+
+        assertThrows(
+                org.springframework.security.access.AccessDeniedException.class,
+                () -> authService.updateUser("regular_user", false, request)
+        );
+    }
+
+    @Test
+    void updateUser_ValidProfileAndPasswordUpdate_ReturnsUpdatedUser() {
+        UpdateUserRequestDto request = new UpdateUserRequestDto();
+        request.setEmail("updated@bitlab.kz");
+        request.setFirstName("UpdatedName");
+        request.setLastName("UpdatedLast");
+        request.setNewPassword("newPass123");
+
+        String adminUsersUri = "http://localhost:8081/admin/realms/internship-realm/users";
+        String userId = "user-uuid-123";
+
+        // 1. Получение сервисного токена
+        mockServer.expect(requestTo(tokenUri))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"access_token\": \"service-admin-token\"}", MediaType.APPLICATION_JSON));
+
+        // 2. Поиск пользователя по username
+        mockServer.expect(requestTo(adminUsersUri + "?username=regular_user&exact=true"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer service-admin-token"))
+                .andRespond(withSuccess("[{\"id\": \"user-uuid-123\", \"email\": \"old@bitlab.kz\"}]", MediaType.APPLICATION_JSON));
+
+        // 3. Обновление данных профиля (PUT)
+        mockServer.expect(requestTo(adminUsersUri + "/" + userId))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(header("Authorization", "Bearer service-admin-token"))
+                .andRespond(withNoContent());
+
+        // 4. Сброс пароля (PUT /reset-password)
+        mockServer.expect(requestTo(adminUsersUri + "/" + userId + "/reset-password"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(header("Authorization", "Bearer service-admin-token"))
+                .andRespond(withNoContent());
+
+        UserResponseDto result = authService.updateUser("regular_user", false, request);
+
+        assertNotNull(result);
+        assertEquals(userId, result.getId());
+        assertEquals("regular_user", result.getUsername());
+        assertEquals("updated@bitlab.kz", result.getEmail());
+        assertEquals("UpdatedName", result.getFirstName());
+        mockServer.verify();
+    }
 }
