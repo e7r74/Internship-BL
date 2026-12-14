@@ -33,7 +33,10 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleException(Exception e) {
         log.error("Unexpected error occurred: ", e);
-        ErrorResponse errorResponse = new ErrorResponse("Internal Server Error: " + e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR.value());
+        ErrorResponse errorResponse = new ErrorResponse(
+                "Internal server error. Please contact support.",
+                HttpStatus.INTERNAL_SERVER_ERROR.value()
+        );
         return new ResponseEntity<>(errorResponse, HttpStatus.INTERNAL_SERVER_ERROR);
     }
     @ExceptionHandler(org.springframework.security.authentication.BadCredentialsException.class)

@@ -9,22 +9,25 @@ import com.bitlab.internship.repository.CourseRepository;
 import com.bitlab.internship.service.ChapterService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
+@Transactional (readOnly = true)
 public class ChapterServiceImpl implements ChapterService {
     private final ChapterRepository chapterRepository;
     private final  ChapterMapper chapterMapper;
     private final CourseRepository courseRepository;
     @Override
-    public List<ChapterDto> getAllChapters() {
-        log.info("Fetching all courses");
-        List<Chapter> chapters=chapterRepository.findAll();
-        return chapterMapper.toDtoList(chapters);
+    public Page<ChapterDto> getAllChapters(Pageable pageable) {
+        log.info("Fetching all courses with pagination: {}", pageable);
+        return chapterRepository.findAll(pageable).map(chapterMapper::toDto);
     }
 
     @Override
@@ -42,6 +45,7 @@ public class ChapterServiceImpl implements ChapterService {
     }
 
     @Override
+    @Transactional
     public ChapterDto createChapter(ChapterDto chapterDto) {
         log.info("Creating new chapter");
        Chapter chapter=chapterMapper.toEntity(chapterDto);
@@ -50,6 +54,7 @@ public class ChapterServiceImpl implements ChapterService {
     }
 
     @Override
+    @Transactional
     public ChapterDto updateChapter(Long id, ChapterDto chapterDto) {
         log.info("Update chapter with id: {}",id);
         Chapter updChapter=checkChapter(id);
@@ -67,6 +72,7 @@ public class ChapterServiceImpl implements ChapterService {
     }
 
     @Override
+    @Transactional
     public boolean deleteChapter(Long id) {
         log.info("Delete chapter with id: {}",id);
         Chapter delChapter=checkChapter(id);

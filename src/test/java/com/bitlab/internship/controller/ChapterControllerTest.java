@@ -12,6 +12,10 @@ import org.springframework.boot.security.oauth2.server.resource.autoconfigure.we
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -51,17 +55,24 @@ class ChapterControllerTest {
     @Test
     @WithMockUser(roles = "USER")
     void getAllChaptersTest() throws Exception {
-        Mockito.when(chapterService.getAllChapters()).thenReturn(List.of(chapterDto));
+        Page<ChapterDto> chapterPage = new PageImpl<>(
+                List.of(chapterDto),
+                PageRequest.of(0, 10),
+                1
+        );
+
+        Mockito.when(chapterService.getAllChapters(any(Pageable.class))).thenReturn(chapterPage);
 
         mockMvc.perform(get("/api/chapters"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.size()").value(1))
-                .andExpect(jsonPath("$[0].id").value(1L))
-                .andExpect(jsonPath("$[0].chapterName").value("If-else conditions"))
-                .andExpect(jsonPath("$[0].chapterOrder").value(1))
-                .andExpect(jsonPath("$[0].courseId").value(1L));
+                .andExpect(jsonPath("$.content.size()").value(1))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(1L))
+                .andExpect(jsonPath("$.content[0].chapterName").value("If-else conditions"))
+                .andExpect(jsonPath("$.content[0].chapterOrder").value(1))
+                .andExpect(jsonPath("$.content[0].courseId").value(1L));
 
-        Mockito.verify(chapterService, Mockito.times(1)).getAllChapters();
+        Mockito.verify(chapterService, Mockito.times(1)).getAllChapters(any(Pageable.class));
     }
 
     @Test

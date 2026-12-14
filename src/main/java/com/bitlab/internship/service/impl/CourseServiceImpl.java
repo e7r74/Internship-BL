@@ -7,23 +7,25 @@ import com.bitlab.internship.repository.CourseRepository;
 import com.bitlab.internship.service.CourseService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class CourseServiceImpl implements CourseService {
     private final CourseRepository courseRepository;
     private final CourseMapper courseMapper;
 
     @Override
-    public List<CourseDto> getAllCourse() {
-        log.info("Fetching all Course");
-        List<Course> courses= courseRepository.findAll();
-        List<CourseDto> courseDtos=courseMapper.toDtoList(courses);
-        return courseDtos;
+    public Page<CourseDto> getAllCourse(Pageable pageable) {
+        log.info("Fetching all Course with pagination: {}", pageable);
+        return courseRepository.findAll(pageable).map(courseMapper::toDto);
     }
 
     @Override
@@ -34,6 +36,7 @@ public class CourseServiceImpl implements CourseService {
     }
 
     @Override
+    @Transactional
     public CourseDto createCourse(CourseDto courseDto) {
        log.info("Create new course");
        Course entity= courseMapper.toEntity(courseDto);
@@ -43,6 +46,7 @@ public class CourseServiceImpl implements CourseService {
     }
 
     @Override
+    @Transactional
     public CourseDto updateCourse(Long id, CourseDto courseDto) {
         log.info("Update course with id: {}",id);
         Course updCourse=checkCourse(id);
@@ -52,6 +56,7 @@ public class CourseServiceImpl implements CourseService {
     }
 
     @Override
+    @Transactional
     public boolean deleteCourse(Long id) {
         log.info("Deleting course with id: {}",id);
         Course course=checkCourse(id);

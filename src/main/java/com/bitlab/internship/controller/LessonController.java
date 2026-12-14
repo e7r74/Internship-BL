@@ -7,6 +7,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,10 +25,11 @@ public class LessonController {
     private final LessonService lessonService;
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('USER','ADMIN')")
     @Operation(summary = "Get all lessons", description = "Retrieves a list of all available lessons")
-    public ResponseEntity<List<LessonDto>> getAllLessons() {
-        List<LessonDto> lessonDtos= lessonService.getAllLessons();
+    public ResponseEntity<Page<LessonDto>> getAllLessons(
+            @PageableDefault(size = 10, sort = "id")Pageable pageable) {
+        Page<LessonDto> lessonDtos= lessonService.getAllLessons(pageable);
         return ResponseEntity.ok(lessonDtos);
     }
     @GetMapping("/{id}")

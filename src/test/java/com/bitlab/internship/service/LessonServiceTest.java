@@ -14,6 +14,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 import java.util.Optional;
@@ -54,18 +58,20 @@ class LessonServiceTest {
         dto.setLessonOrder(1);
         dto.setChapterId(1L);
 
-        Mockito.when(lessonRepository.findAll()).thenReturn(List.of(lesson));
-        Mockito.when(lessonMapper.toDtoList(List.of(lesson))).thenReturn(List.of(dto));
+        Pageable pageable= PageRequest.of(0,10);
+        Page<Lesson> lessonPage=new PageImpl<>(List.of(lesson),pageable,1);
 
-        List<LessonDto> lessons = lessonService.getAllLessons();
+        Mockito.when(lessonRepository.findAll(pageable)).thenReturn(lessonPage);
+        Mockito.when(lessonMapper.toDto(lesson)).thenReturn(dto);
+        Page<LessonDto> lessons = lessonService.getAllLessons(pageable);
 
         Assertions.assertNotNull(lessons);
-        Assertions.assertNotEquals(0, lessons.size());
-        Assertions.assertEquals("Lecture for if-else conditions", lessons.get(0).getLessonName());
-        Assertions.assertEquals("Theoretical foundation of logical branching.", lessons.get(0).getDescription());
-        Assertions.assertEquals("In Java, the if statement is used to evaluate a condition.", lessons.get(0).getLessonContent());
-        Assertions.assertEquals(1, lessons.get(0).getLessonOrder());
-        Assertions.assertEquals(1L, lessons.get(0).getChapterId());
+        Assertions.assertNotEquals(0, lessons.getTotalElements());
+        Assertions.assertEquals("Lecture for if-else conditions", lessons.getContent().get(0).getLessonName());
+        Assertions.assertEquals("Theoretical foundation of logical branching.", lessons.getContent().get(0).getDescription());
+        Assertions.assertEquals("In Java, the if statement is used to evaluate a condition.", lessons.getContent().get(0).getLessonContent());
+        Assertions.assertEquals(1, lessons.getContent().get(0).getLessonOrder());
+        Assertions.assertEquals(1L, lessons.getContent().get(0).getChapterId());
     }
 
     @Test

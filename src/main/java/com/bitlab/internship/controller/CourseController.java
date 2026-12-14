@@ -6,6 +6,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -23,8 +26,9 @@ public class CourseController {
     @GetMapping
     @PreAuthorize("hasAnyRole('USER', 'ADMIN')")
     @Operation(summary = "Get all courses", description = "Retrieves a list of all available courses")
-    public ResponseEntity<List<CourseDto>> getAllCourses(){
-        List<CourseDto> courses=courseService.getAllCourse();
+    public ResponseEntity<Page<CourseDto>> getAllCourses(
+            @PageableDefault(size=10, sort="id")Pageable pageable){
+        Page<CourseDto> courses=courseService.getAllCourse(pageable);
         return ResponseEntity.ok(courses);
     }
     @GetMapping("/{id}")

@@ -8,6 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -17,18 +18,21 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import static aQute.bnd.annotation.headers.Category.users;
+import java.util.Set;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
+
+    private static final Set<String> MANAGED_ROLES =
+            Set.of("USER", "ADMIN", "ROLE_USER", "ROLE_ADMIN");
 
     private final AuthMapper authMapper;
     private final RestClient restClient = RestClient.create();
@@ -60,51 +64,60 @@ public class AuthServiceImpl implements AuthService {
         formData.add("password", request.getPassword());
 
         try {
-            log.debug("Sending token request to Keycloak URI: {}", tokenUri);
             Map<String, Object> response = restClient.post()
                     .uri(tokenUri)
                     .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                     .body(formData)
                     .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+
+            if (response == null) {
+                throw new IllegalStateException("Keycloak returned an empty token response");
+            }
 
             log.info("User {} authenticated successfully", request.getUsername());
             return authMapper.toTokenResponse(response);
         } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.BadRequest ex) {
-            log.error("Authentication failed for user: {}. Reason: {}", request.getUsername(), ex.getMessage());
+            log.error("Authentication failed for user: {}. Reason: {}",
+                    request.getUsername(), ex.getMessage());
             throw new BadCredentialsException("Invalid username or password");
         }
     }
 
     @Override
     public TokenResponseDto refreshToken(RefreshTokenRequestDto requestDto) {
-       log.info("Refreshing access token using refresh token");
+        log.info("Refreshing access token using refresh token");
 
-       MultiValueMap<String, String> formData=new LinkedMultiValueMap<>();
-       formData.add("grant_type", "refresh_token");
-       formData.add("client_id", clientId);
-       formData.add("client_secret", clientSecret);
-       formData.add("refresh_token", requestDto.getRefreshToken());
+        MultiValueMap<String, String> formData = new LinkedMultiValueMap<>();
+        formData.add("grant_type", "refresh_token");
+        formData.add("client_id", clientId);
+        formData.add("client_secret", clientSecret);
+        formData.add("refresh_token", requestDto.getRefreshToken());
 
-       try {
-           log.debug("Sending refresh token request to Keycloak URI: {}", tokenUri);
-            Map<String, Object> response= restClient.post()
+        try {
+            Map<String, Object> response = restClient.post()
                     .uri(tokenUri)
                     .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                     .body(formData)
                     .retrieve()
-                    .body(new ParameterizedTypeReference<>() {});
-            log.info("access token refreshed successfully");
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+
+            if (response == null) {
+                throw new IllegalStateException("Keycloak returned an empty token response");
+            }
+
+            log.info("Access token refreshed successfully");
             return authMapper.toTokenResponse(response);
-       }catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.BadRequest ex){
-           log.error("Token refresh failed. Reason: {}", ex.getMessage());
+        } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.BadRequest ex) {
+            log.error("Token refresh failed. Reason: {}", ex.getMessage());
             throw new BadCredentialsException("Invalid or expired refresh token");
-       }
+        }
     }
 
     @Override
     public UserResponseDto registerUser(RegisterUserRequestDto request) {
-        log.info("Registering new user '{}' with role '{}'", request.getUsername(), request.getRole());
+        log.info("Registering new user '{}' with role '{}'",
+                request.getUsername(), request.getRole());
 
         String adminToken = getServiceAccountToken();
 
@@ -132,26 +145,52 @@ public class AuthServiceImpl implements AuthService {
 
         URI location = createResponse.getHeaders().getLocation();
         if (location == null) {
-            throw new IllegalStateException("Keycloak did not return Location header after user creation");
+            throw new IllegalStateException(
+                    "Keycloak did not return Location header after user creation");
         }
+
         String path = location.getPath();
         String userId = path.substring(path.lastIndexOf('/') + 1);
 
-        Map<String, Object> roleRepresentation = restClient.get()
-                .uri(adminRolesUri + "/" + request.getRole())
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
-                .retrieve()
-                .body(new ParameterizedTypeReference<>() {});
+        try {
+            URI roleUri = UriComponentsBuilder.fromUriString(adminRolesUri)
+                    .pathSegment(request.getRole())
+                    .build()
+                    .toUri();
 
-        restClient.post()
-                .uri(adminUsersUri + "/" + userId + "/role-mappings/realm")
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(List.of(roleRepresentation))
-                .retrieve()
-                .toBodilessEntity();
+            Map<String, Object> roleRepresentation = restClient.get()
+                    .uri(roleUri)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() {});
 
-        log.info("User '{}' registered successfully with ID: {}", request.getUsername(), userId);
+            if (roleRepresentation == null) {
+                throw new IllegalStateException(
+                        "Keycloak returned an empty role representation");
+            }
+
+            URI userRolesUri = UriComponentsBuilder.fromUriString(adminUsersUri)
+                    .pathSegment(userId, "role-mappings", "realm")
+                    .build()
+                    .toUri();
+
+            restClient.post()
+                    .uri(userRolesUri)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(List.of(roleRepresentation))
+                    .retrieve()
+                    .toBodilessEntity();
+
+        } catch (Exception ex) {
+            log.error("Failed to assign role '{}' to user '{}'. Rolling back user creation...",
+                    request.getRole(), userId, ex);
+            deleteKeycloakUser(userId, adminToken);
+            throw ex;
+        }
+
+        log.info("User '{}' registered successfully with ID: {}",
+                request.getUsername(), userId);
 
         return UserResponseDto.builder()
                 .id(userId)
@@ -162,18 +201,28 @@ public class AuthServiceImpl implements AuthService {
                 .role(request.getRole())
                 .build();
     }
+
     @Override
-    public UserResponseDto updateUser(String currentUsername, boolean isAdmin, UpdateUserRequestDto request) {
+    public UserResponseDto updateUser(
+            String currentUsername,
+            boolean isAdmin,
+            UpdateUserRequestDto request
+    ) {
         if (request.getRole() != null && !request.getRole().isBlank() && !isAdmin) {
-            log.warn("Non-admin user '{}' attempted to change role to '{}'", currentUsername, request.getRole());
+            log.warn("Non-admin user '{}' attempted to change role to '{}'",
+                    currentUsername, request.getRole());
             throw new AccessDeniedException("Only admins can assign or change roles");
         }
 
-        String targetUsername = (isAdmin && request.getUsername() != null && !request.getUsername().isBlank())
+        String targetUsername = (isAdmin
+                && request.getUsername() != null
+                && !request.getUsername().isBlank())
                 ? request.getUsername()
                 : currentUsername;
 
-        if (!isAdmin && request.getUsername() != null && !request.getUsername().isBlank()
+        if (!isAdmin
+                && request.getUsername() != null
+                && !request.getUsername().isBlank()
                 && !request.getUsername().equals(currentUsername)) {
             throw new AccessDeniedException("You can only update your own profile");
         }
@@ -181,32 +230,58 @@ public class AuthServiceImpl implements AuthService {
         log.info("Updating user profile for '{}'", targetUsername);
         String adminToken = getServiceAccountToken();
 
-        var users = restClient.get()
-                .uri(adminUsersUri + "?username=" + targetUsername + "&exact=true")
+        URI searchUserUri = UriComponentsBuilder.fromUriString(adminUsersUri)
+                .queryParam("username", targetUsername)
+                .queryParam("exact", true)
+                .build()
+                .toUri();
+
+        List<Map<String, Object>> users = restClient.get()
+                .uri(searchUserUri)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                 .retrieve()
-                .body(new ParameterizedTypeReference<java.util.List<java.util.Map<String, Object>>>() {});
+                .body(new ParameterizedTypeReference<List<Map<String, Object>>>() {});
 
         if (users == null || users.isEmpty()) {
-            throw new IllegalArgumentException("User not found in Keycloak: " + targetUsername);
+            throw new IllegalArgumentException(
+                    "User not found in Keycloak: " + targetUsername);
         }
 
-        var existingUser = users.get(0);
-        String userId = existingUser.get("id").toString();
+        Map<String, Object> existingUser = users.get(0);
 
-        String updatedEmail = request.getEmail() != null ? request.getEmail() : (String) existingUser.get("email");
-        String updatedFirstName = request.getFirstName() != null ? request.getFirstName() : (String) existingUser.get("firstName");
-        String updatedLastName = request.getLastName() != null ? request.getLastName() : (String) existingUser.get("lastName");
+        Object idValue = existingUser.get("id");
+        if (idValue == null) {
+            throw new IllegalStateException(
+                    "Keycloak user response does not contain an ID");
+        }
+        String userId = idValue.toString();
 
-        var updatePayload = new HashMap<String, Object>();
+        String updatedEmail = request.getEmail() != null
+                ? request.getEmail()
+                : (String) existingUser.get("email");
+
+        String updatedFirstName = request.getFirstName() != null
+                ? request.getFirstName()
+                : (String) existingUser.get("firstName");
+
+        String updatedLastName = request.getLastName() != null
+                ? request.getLastName()
+                : (String) existingUser.get("lastName");
+
+        Map<String, Object> updatePayload = new HashMap<>();
         updatePayload.put("username", targetUsername);
         updatePayload.put("email", updatedEmail);
         updatePayload.put("firstName", updatedFirstName);
         updatePayload.put("lastName", updatedLastName);
         updatePayload.put("enabled", true);
 
+        URI userUri = UriComponentsBuilder.fromUriString(adminUsersUri)
+                .pathSegment(userId)
+                .build()
+                .toUri();
+
         restClient.put()
-                .uri(adminUsersUri + "/" + userId)
+                .uri(userUri)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(updatePayload)
@@ -215,14 +290,20 @@ public class AuthServiceImpl implements AuthService {
 
         if (request.getNewPassword() != null && !request.getNewPassword().isBlank()) {
             log.info("Resetting password for user '{}'", targetUsername);
-            var passwordPayload = Map.of(
+
+            Map<String, Object> passwordPayload = Map.of(
                     "type", "password",
                     "value", request.getNewPassword(),
                     "temporary", false
             );
 
+            URI resetPasswordUri = UriComponentsBuilder.fromUriString(adminUsersUri)
+                    .pathSegment(userId, "reset-password")
+                    .build()
+                    .toUri();
+
             restClient.put()
-                    .uri(adminUsersUri + "/" + userId + "/reset-password")
+                    .uri(resetPasswordUri)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(passwordPayload)
@@ -232,21 +313,7 @@ public class AuthServiceImpl implements AuthService {
 
         String assignedRole = null;
         if (isAdmin && request.getRole() != null && !request.getRole().isBlank()) {
-            log.info("Assigning role '{}' to user '{}'", request.getRole(), targetUsername);
-            var roleRepresentation = restClient.get()
-                    .uri(adminRolesUri + "/" + request.getRole())
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<java.util.Map<String, Object>>() {});
-
-            restClient.post()
-                    .uri(adminUsersUri + "/" + userId + "/role-mappings/realm")
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(List.of(roleRepresentation))
-                    .retrieve()
-                    .toBodilessEntity();
-
+            replaceUserRole(userId, request.getRole(), adminToken);
             assignedRole = request.getRole();
         }
 
@@ -260,6 +327,82 @@ public class AuthServiceImpl implements AuthService {
                 .build();
     }
 
+    private void replaceUserRole(String userId, String newRoleName, String adminToken) {
+        log.info("Replacing role for user '{}' with '{}'", userId, newRoleName);
+
+        URI userRolesUri = UriComponentsBuilder.fromUriString(adminUsersUri)
+                .pathSegment(userId, "role-mappings", "realm")
+                .build()
+                .toUri();
+
+        List<Map<String, Object>> currentRoles = restClient.get()
+                .uri(userRolesUri)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .retrieve()
+                .body(new ParameterizedTypeReference<List<Map<String, Object>>>() {});
+
+        if (currentRoles != null && !currentRoles.isEmpty()) {
+            List<Map<String, Object>> rolesToRemove = currentRoles.stream()
+                    .filter(role -> role.get("name") != null
+                            && MANAGED_ROLES.contains(
+                            role.get("name").toString().toUpperCase()))
+                    .toList();
+
+            if (!rolesToRemove.isEmpty()) {
+                restClient.method(HttpMethod.DELETE)
+                        .uri(userRolesUri)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(rolesToRemove)
+                        .retrieve()
+                        .toBodilessEntity();
+            }
+        }
+
+        URI newRoleUri = UriComponentsBuilder.fromUriString(adminRolesUri)
+                .pathSegment(newRoleName)
+                .build()
+                .toUri();
+
+        Map<String, Object> roleRepresentation = restClient.get()
+                .uri(newRoleUri)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .retrieve()
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+
+        if (roleRepresentation == null) {
+            throw new IllegalArgumentException(
+                    "Role not found in Keycloak: " + newRoleName);
+        }
+
+        restClient.post()
+                .uri(userRolesUri)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(List.of(roleRepresentation))
+                .retrieve()
+                .toBodilessEntity();
+    }
+
+    private void deleteKeycloakUser(String userId, String adminToken) {
+        try {
+            URI deleteUserUri = UriComponentsBuilder.fromUriString(adminUsersUri)
+                    .pathSegment(userId)
+                    .build()
+                    .toUri();
+
+            restClient.delete()
+                    .uri(deleteUserUri)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)
+                    .retrieve()
+                    .toBodilessEntity();
+
+            log.info("Rolled back Keycloak user with ID: {}", userId);
+        } catch (Exception cleanupEx) {
+            log.error("Failed to rollback Keycloak user '{}': {}",
+                    userId, cleanupEx.getMessage());
+        }
+    }
 
     private String getServiceAccountToken() {
         MultiValueMap<String, String> formData = new LinkedMultiValueMap<>();
@@ -272,11 +415,13 @@ public class AuthServiceImpl implements AuthService {
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .body(formData)
                 .retrieve()
-                .body(new ParameterizedTypeReference<>() {});
+                .body(new ParameterizedTypeReference<Map<String, Object>>() {});
 
         if (response == null || !response.containsKey("access_token")) {
-            throw new IllegalStateException("Failed to obtain service account token from Keycloak");
+            throw new IllegalStateException(
+                    "Failed to obtain service account token from Keycloak");
         }
+
         return response.get("access_token").toString();
     }
 }

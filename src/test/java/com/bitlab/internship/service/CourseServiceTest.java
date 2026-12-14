@@ -12,6 +12,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 import java.util.Optional;
@@ -44,16 +48,20 @@ class CourseServiceTest {
         dto2.setCourseName("GoLang Developer");
         dto2.setDescription("Go 2026");
 
-        Mockito.when(courseRepository.findAll()).thenReturn(courseList);
-        Mockito.when(courseMapper.toDtoList(courseList)).thenReturn(List.of(dto1, dto2));
+        Pageable pageable = PageRequest.of(0, 10);
+        Page<Course> coursePage = new PageImpl<>(courseList, pageable, courseList.size());
 
-        List<CourseDto> courses = courseService.getAllCourse();
+        Mockito.when(courseRepository.findAll(pageable)).thenReturn(coursePage);
+        Mockito.when(courseMapper.toDto(course1)).thenReturn(dto1);
+        Mockito.when(courseMapper.toDto(course2)).thenReturn(dto2);
+
+        Page<CourseDto> courses = courseService.getAllCourse(pageable);
 
         Assertions.assertNotNull(courses);
-        Assertions.assertNotEquals(0, courses.size());
-        Assertions.assertEquals(2, courses.size());
+        Assertions.assertNotEquals(0, courses.getTotalElements());
+        Assertions.assertEquals(2, courses.getTotalElements());
 
-        for (CourseDto courseDto : courses) {
+        for (CourseDto courseDto : courses.getContent()) {
             Assertions.assertNotNull(courseDto);
             Assertions.assertNotNull(courseDto.getId());
             Assertions.assertNotNull(courseDto.getCourseName());

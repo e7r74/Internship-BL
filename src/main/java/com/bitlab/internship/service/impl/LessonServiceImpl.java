@@ -9,22 +9,25 @@ import com.bitlab.internship.repository.LessonRepository;
 import com.bitlab.internship.service.LessonService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class LessonServiceImpl implements LessonService {
     private final LessonRepository lessonRepository;
     private final LessonMapper lessonMapper;
     private final ChapterRepository chapterRepository;
     @Override
-    public List<LessonDto> getAllLessons() {
-        log.info("Fetching all lessons");
-        List<Lesson> lessons= lessonRepository.findAll();
-        return lessonMapper.toDtoList(lessons);
+    public Page<LessonDto> getAllLessons(Pageable pageable) {
+        log.info("Fetching all lessons with pagination: {}", pageable);
+        return lessonRepository.findAll(pageable).map(lessonMapper::toDto);
     }
 
     @Override
@@ -42,6 +45,7 @@ public class LessonServiceImpl implements LessonService {
     }
 
     @Override
+    @Transactional
     public LessonDto createLesson(LessonDto lessonDto) {
         log.info("Create new lesson");
         Lesson lesson= lessonMapper.toEntity(lessonDto);
@@ -50,6 +54,7 @@ public class LessonServiceImpl implements LessonService {
     }
 
     @Override
+    @Transactional
     public LessonDto updateLesson(Long id, LessonDto lessonDto) {
         log.info("Update lesson with id: {}",id);
         Lesson updLesson= checkLesson(id);
@@ -68,6 +73,7 @@ public class LessonServiceImpl implements LessonService {
     }
 
     @Override
+    @Transactional
     public boolean deleteLesson(Long id) {
         log.info("Deleting lesson with id: {}",id);
         Lesson delLesson= checkLesson(id);

@@ -10,6 +10,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.web.OAuth2ResourceServerWebSecurityAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -22,7 +26,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-//@WebMvcTest(LessonController.class)
 @WebMvcTest(
         controllers = LessonController.class,
         excludeAutoConfiguration = OAuth2ResourceServerWebSecurityAutoConfiguration.class
@@ -55,17 +58,24 @@ class LessonControllerTest {
 
     @Test
     void getAllLessonsTest() throws Exception {
-        Mockito.when(lessonService.getAllLessons()).thenReturn(List.of(lessonDto));
+        Page<LessonDto> lessonPage = new PageImpl<>(
+                List.of(lessonDto),
+                PageRequest.of(0, 10),
+                1
+        );
+
+        Mockito.when(lessonService.getAllLessons(any(Pageable.class))).thenReturn(lessonPage);
 
         mockMvc.perform(get("/api/lessons"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.size()").value(1))
-                .andExpect(jsonPath("$[0].id").value(1L))
-                .andExpect(jsonPath("$[0].lessonName").value("Lecture for if-else conditions"))
-                .andExpect(jsonPath("$[0].lessonOrder").value(1))
-                .andExpect(jsonPath("$[0].chapterId").value(1L));
+                .andExpect(jsonPath("$.content.size()").value(1))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(1L))
+                .andExpect(jsonPath("$.content[0].lessonName").value("Lecture for if-else conditions"))
+                .andExpect(jsonPath("$.content[0].lessonOrder").value(1))
+                .andExpect(jsonPath("$.content[0].chapterId").value(1L));
 
-        Mockito.verify(lessonService, Mockito.times(1)).getAllLessons();
+        Mockito.verify(lessonService, Mockito.times(1)).getAllLessons(any(Pageable.class));
     }
 
     @Test

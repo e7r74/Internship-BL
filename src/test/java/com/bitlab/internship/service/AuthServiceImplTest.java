@@ -236,4 +236,99 @@ class AuthServiceImplTest {
         assertEquals("UpdatedName", result.getFirstName());
         mockServer.verify();
     }
+
+    @Test
+    void registerUser_RoleAssignmentFails_RollsBackUserCreation() {
+        RegisterUserRequestDto request = new RegisterUserRequestDto(
+                "broken_intern",
+                "broken@bitlab.kz",
+                "Ali",
+                "Khan",
+                "pass1234",
+                "INVALID_ROLE"
+        );
+
+        String adminUsersUri = "http://localhost:8081/admin/realms/internship-realm/users";
+        String adminRolesUri = "http://localhost:8081/admin/realms/internship-realm/roles";
+        String createdUserId = "99999999-2222-3333-4444-555555555555";
+
+        // 1. Получение сервисного токена
+        mockServer.expect(requestTo(tokenUri))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"access_token\": \"service-admin-token\"}", MediaType.APPLICATION_JSON));
+
+        // 2. Успешное создание пользователя
+        mockServer.expect(requestTo(adminUsersUri))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withCreatedEntity(java.net.URI.create(adminUsersUri + "/" + createdUserId)));
+
+        // 3. Ошибка при поиске роли (404 Not Found)
+        mockServer.expect(requestTo(adminRolesUri + "/INVALID_ROLE"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        // 4. Ожидаем автоматический откат (DELETE созданного пользователя)
+        mockServer.expect(requestTo(adminUsersUri + "/" + createdUserId))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header("Authorization", "Bearer service-admin-token"))
+                .andRespond(withNoContent());
+
+        assertThrows(Exception.class, () -> authService.registerUser(request));
+        mockServer.verify();
+    }
+
+    @Test
+    void updateUser_AdminChangesRole_RemovesOldRoleAndAssignsNewRole() {
+        UpdateUserRequestDto request = new UpdateUserRequestDto();
+        request.setUsername("intern_user");
+        request.setRole("ROLE_ADMIN");
+
+        String adminUsersUri = "http://localhost:8081/admin/realms/internship-realm/users";
+        String adminRolesUri = "http://localhost:8081/admin/realms/internship-realm/roles";
+        String userId = "user-uuid-456";
+
+        // 1. Получение сервисного токена
+        mockServer.expect(requestTo(tokenUri))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"access_token\": \"service-admin-token\"}", MediaType.APPLICATION_JSON));
+
+        // 2. Поиск целевого пользователя
+        mockServer.expect(requestTo(adminUsersUri + "?username=intern_user&exact=true"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"id\": \"user-uuid-456\", \"email\": \"intern@bitlab.kz\"}]", MediaType.APPLICATION_JSON));
+
+        // 3. Обновление профиля (PUT)
+        mockServer.expect(requestTo(adminUsersUri + "/" + userId))
+                .andExpect(method(HttpMethod.PUT))
+                .andRespond(withNoContent());
+
+        // 4. Получение текущих ролей пользователя
+        mockServer.expect(requestTo(adminUsersUri + "/" + userId + "/role-mappings/realm"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"id\": \"role-user-id\", \"name\": \"ROLE_USER\"}]", MediaType.APPLICATION_JSON));
+
+        // 5. Удаление старой роли ROLE_USER (DELETE)
+        mockServer.expect(requestTo(adminUsersUri + "/" + userId + "/role-mappings/realm"))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header("Authorization", "Bearer service-admin-token"))
+                .andRespond(withNoContent());
+
+        // 6. Получение новой роли ROLE_ADMIN
+        mockServer.expect(requestTo(adminRolesUri + "/ROLE_ADMIN"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"id\": \"role-admin-id\", \"name\": \"ROLE_ADMIN\"}", MediaType.APPLICATION_JSON));
+
+        // 7. Назначение новой роли ROLE_ADMIN (POST)
+        mockServer.expect(requestTo(adminUsersUri + "/" + userId + "/role-mappings/realm"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer service-admin-token"))
+                .andRespond(withNoContent());
+
+        UserResponseDto result = authService.updateUser("super_admin", true, request);
+
+        assertNotNull(result);
+        assertEquals(userId, result.getId());
+        assertEquals("ROLE_ADMIN", result.getRole());
+        mockServer.verify();
+    }
 }

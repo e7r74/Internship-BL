@@ -14,6 +14,10 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 import java.util.Optional;
@@ -52,17 +56,20 @@ class ChapterServiceTest {
         dto.setChapterOrder(1);
         dto.setCourseId(1L);
 
-        Mockito.when(chapterRepository.findAll()).thenReturn(List.of(chapter));
-        Mockito.when(chapterMapper.toDtoList(List.of(chapter))).thenReturn(List.of(dto));
+        Pageable pageable = PageRequest.of(0, 10);
+        Page<Chapter> chapterPage = new PageImpl<>(List.of(chapter), pageable, 1);
 
-        List<ChapterDto> chapters = chapterService.getAllChapters();
+        Mockito.when(chapterRepository.findAll(pageable)).thenReturn(chapterPage);
+        Mockito.when(chapterMapper.toDto(chapter)).thenReturn(dto);
+
+        Page<ChapterDto> chapters = chapterService.getAllChapters(pageable);
 
         Assertions.assertNotNull(chapters);
-        Assertions.assertNotEquals(0, chapters.size());
-        Assertions.assertEquals("If-else conditions", chapters.get(0).getChapterName());
-        Assertions.assertEquals("Learn the basics of branching and decision making in Java.", chapters.get(0).getDescription());
-        Assertions.assertEquals(1, chapters.get(0).getChapterOrder());
-        Assertions.assertEquals(1L, chapters.get(0).getCourseId());
+        Assertions.assertNotEquals(0, chapters.getTotalElements());
+        Assertions.assertEquals("If-else conditions", chapters.getContent().get(0).getChapterName());
+        Assertions.assertEquals("Learn the basics of branching and decision making in Java.", chapters.getContent().get(0).getDescription());
+        Assertions.assertEquals(1, chapters.getContent().get(0).getChapterOrder());
+        Assertions.assertEquals(1L, chapters.getContent().get(0).getCourseId());
     }
 
     @Test

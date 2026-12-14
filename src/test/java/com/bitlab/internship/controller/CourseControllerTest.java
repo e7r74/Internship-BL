@@ -8,10 +8,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.security.oauth2.server.resource.autoconfigure.web.OAuth2ResourceServerWebSecurityAutoConfiguration;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.test.context.support.WithMockUser;
@@ -52,16 +54,23 @@ class CourseControllerTest {
     @Test
     @WithMockUser(roles = "USER")
     void getAllCoursesTest() throws Exception {
-        Mockito.when(courseService.getAllCourse()).thenReturn(List.of(courseDto));
+        Page<CourseDto> coursePage = new PageImpl<>(
+                List.of(courseDto),
+                PageRequest.of(0, 10),
+                1
+        );
+
+        Mockito.when(courseService.getAllCourse(any(Pageable.class))).thenReturn(coursePage);
 
         mockMvc.perform(get("/api/courses"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.size()").value(1))
-                .andExpect(jsonPath("$[0].id").value(1L))
-                .andExpect(jsonPath("$[0].courseName").value("Java Developer"))
-                .andExpect(jsonPath("$[0].description").value("Java 2026"));
+                .andExpect(jsonPath("$.content.size()").value(1))
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(1L))
+                .andExpect(jsonPath("$.content[0].courseName").value("Java Developer"))
+                .andExpect(jsonPath("$.content[0].description").value("Java 2026"));
 
-        Mockito.verify(courseService, Mockito.times(1)).getAllCourse();
+        Mockito.verify(courseService, Mockito.times(1)).getAllCourse(any(Pageable.class));
     }
 
     @Test
