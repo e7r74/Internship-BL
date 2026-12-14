@@ -8,5 +8,5 @@
     <include file="db/changelog/changes/2026-11-08-17-40-00-insert-courses.xml"/>
     <include file="db/changelog/changes/2026-11-08-17-45-00-insert-chapters.xml"/>
     <include file="db/changelog/changes/2026-11-08-17-50-00-insert-lessons.xml"/>
-
+    <include file="db/changelog/changes/2026-12-14-18-30-00-create-attachment-table.xml"/>
 </databaseChangeLog>
